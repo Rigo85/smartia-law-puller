@@ -44,11 +44,24 @@ export class LawClient {
 let start = todatetime("${sinceIso}");
 union withsource=Table isfuzzy=true
   ContainerAppConsoleLogs_CL, ContainerAppSystemLogs_CL,
-  ContainerAppConsoleLogs,    ContainerAppSystemLogs
+  ContainerAppConsoleLogs,    ContainerAppSystemLogs,
+  ContainerInstanceLog_CL,   ContainerEvent_CL,
+  ContainerInstanceLog,  ContainerEvent
 | where TimeGenerated > start
 // Normaliza App y Mensaje
-| extend AppName = tostring(coalesce(ContainerAppName_s, ContainerAppName))
-| extend Msg     = tostring(coalesce(Log_s, RawData))
+//| extend AppName = tostring(coalesce(ContainerAppName_s, ContainerAppName))
+| extend AppName = coalesce(
+    column_ifexists("ContainerAppName_s", ""),
+    column_ifexists("ContainerAppName", ""),
+    column_ifexists("ContainerName_s", ""),
+    column_ifexists("ContainerName", "")
+)
+//| extend Msg     = tostring(coalesce(Log_s, RawData))
+| extend Msg = coalesce(
+    column_ifexists("Log_s", ""),
+    column_ifexists("RawData", ""),
+    column_ifexists("Message", "")
+)
 // Deriva ProcId según origen (ACA/ACI) con fallback y saneo
 | extend ProcRaw = coalesce(
     column_ifexists("ReplicaName_s",""),         // ACA réplica
