@@ -41,22 +41,23 @@ export class LawClient {
 	buildAcaQuery(sinceIso: string) {
 		// TODO: pensar en acotar la ventana de obtención: '| where TimeGenerated between (start .. end)'
 		return `
-let start = todatetime("${sinceIso}");
+let start0 = todatetime("${sinceIso}");
+let start  = start0 - 2m;  // lookback para evitar huecos por igualdad de timestamp
 union withsource=Table isfuzzy=true
+// Tablas ACA
   ContainerAppConsoleLogs_CL, ContainerAppSystemLogs_CL,
   ContainerAppConsoleLogs,    ContainerAppSystemLogs,
+// Tablas ACI
   ContainerInstanceLog_CL,   ContainerEvent_CL,
   ContainerInstanceLog,  ContainerEvent
-| where TimeGenerated > start
+| where TimeGenerated >= start
 // Normaliza App y Mensaje
-//| extend AppName = tostring(coalesce(ContainerAppName_s, ContainerAppName))
 | extend AppName = coalesce(
     column_ifexists("ContainerAppName_s", ""),
     column_ifexists("ContainerAppName", ""),
     column_ifexists("ContainerName_s", ""),
     column_ifexists("ContainerName", "")
 )
-//| extend Msg     = tostring(coalesce(Log_s, RawData))
 | extend Msg = coalesce(
     column_ifexists("Log_s", ""),
     column_ifexists("RawData", ""),
