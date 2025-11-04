@@ -79,7 +79,8 @@ union withsource=Table isfuzzy=true
 // Campos RFC
 | extend Hostname = "${rfcHost}",
          MsgId    = tostring(column_ifexists("_ItemId","")),
-         TsRFC  = strcat(replace_string(substring(tostring(TimeGenerated), 0, 19), " ", "T"), "Z"),
+//         TsRFC  = strcat(replace_string(substring(tostring(TimeGenerated), 0, 19), " ", "T"), "Z"),
+		 TsRFC    = tostring(TimeGenerated),
          Pri      = "<14>",  // user/info
          Ver      = "1"
 // Línea RFC5424
