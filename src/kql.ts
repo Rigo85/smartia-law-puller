@@ -39,53 +39,75 @@ export class LawClient {
 	}
 
 	buildAcaQuery(sinceIso: string) {
-		// TODO: pensar en acotar la ventana de obtención: '| where TimeGenerated between (start .. end)'
 		return `
 let start0 = todatetime("${sinceIso}");
-let start  = start0 - 2m;  // lookback para evitar huecos por igualdad de timestamp
+let start  = start0 - 2m;
+
 union withsource=Table isfuzzy=true
-// Tablas ACA
+// ACA
   ContainerAppConsoleLogs_CL, ContainerAppSystemLogs_CL,
   ContainerAppConsoleLogs,    ContainerAppSystemLogs,
-// Tablas ACI
+// ACI
   ContainerInstanceLog_CL,   ContainerEvent_CL,
-  ContainerInstanceLog,  ContainerEvent
+  ContainerInstanceLog,      ContainerEvent,
+// APP SERVICE (Web App)
+  AppServiceConsoleLogs,
+  AppServiceHTTPLogs
 | where TimeGenerated >= start
-// Normaliza App y Mensaje
+
+// Normalize AppName across sources
 | extend AppName = coalesce(
     column_ifexists("ContainerAppName_s", ""),
     column_ifexists("ContainerAppName", ""),
     column_ifexists("ContainerName_s", ""),
-    column_ifexists("ContainerName", "")
+    column_ifexists("ContainerName", ""),
+    extract(@"/sites/([^/]+)", 1, tostring(column_ifexists("_ResourceId","")))
 )
-| extend Msg = coalesce(
+
+// Normalize message across sources
+| extend Msg0 = coalesce(
     column_ifexists("Log_s", ""),
     column_ifexists("RawData", ""),
-    column_ifexists("Message", "")
+    column_ifexists("Message", ""),
+    column_ifexists("ResultDescription", "")
 )
-// Deriva ProcId según origen (ACA/ACI) con fallback y saneo
+
+// For AppServiceHTTPLogs build a compact line (method uri status ip)
+| extend Msg = iif(
+    Table == "AppServiceHTTPLogs",
+    strcat(
+      tostring(column_ifexists("CsMethod","")), " ",
+      tostring(column_ifexists("CsUriStem","")), " ",
+      tostring(column_ifexists("ScStatus","")), " ip=",
+      tostring(column_ifexists("CIp",""))
+    ),
+    Msg0
+)
+
+// Derive ProcId with fallback (ACA/ACI/AppService)
 | extend ProcRaw = coalesce(
-    column_ifexists("ReplicaName_s",""),         // ACA réplica
-    column_ifexists("RevisionName_s",""),        // ACA revisión
-    column_ifexists("ContainerName_s",""),       // ACI contenedor
-    column_ifexists("ContainerGroupName_s",""),  // ACI grupo
-    substring(column_ifexists("ContainerId_s",""), 0, 12)
+    column_ifexists("ReplicaName_s",""),
+    column_ifexists("RevisionName_s",""),
+    column_ifexists("ContainerName_s",""),
+    column_ifexists("ContainerGroupName_s",""),
+    substring(tostring(column_ifexists("ContainerId","")), 0, 12),
+    tostring(column_ifexists("Host",""))
 )
 | extend ProcId0 = tostring(ProcRaw)
-// reemplaza espacios por '-', quita dobles, limita a 48
 | extend ProcId1 = replace_string(ProcId0, " ", "-")
 | extend ProcId2 = iif(strlen(ProcId1) > 48, substring(ProcId1, 0, 48), ProcId1)
 | extend ProcId  = iif(isempty(ProcId2), "-", ProcId2)
-// Campos RFC
+
+// RFC fields
 | extend Hostname = "${rfcHost}",
          MsgId    = tostring(column_ifexists("_ItemId","")),
-//         TsRFC  = strcat(replace_string(substring(tostring(TimeGenerated), 0, 19), " ", "T"), "Z"),
-		 TsRFC    = tostring(TimeGenerated),
-         Pri      = "<14>",  // user/info
+         TsRFC    = tostring(TimeGenerated),
+         Pri      = "<14>",
          Ver      = "1"
-// Línea RFC5424
-| extend Rfc5424 = strcat(Pri, Ver, " ", TsRFC, " ", Hostname, " ", AppName, " ", ProcId, " ", " - ", " - ", Msg)
-// Proyección final
+
+// RFC5424 line
+| extend Rfc5424 = strcat(Pri, Ver, " ", TsRFC, " ", Hostname, " ", AppName, " ", ProcId, " - - ", Msg)
+
 | project TimeGenerated, Hostname, AppName, ProcId, Msg, Rfc5424
 | order by TimeGenerated asc
 `;
