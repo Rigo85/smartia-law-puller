@@ -9,6 +9,7 @@
 * Contact            : rlsalgado2006@gmail.com
 * ===============================================================================
 */
+import { createHash } from "crypto";
 import pino from "pino";
 import { LawClient } from "./kql.js";
 import { SyslogTcpClient } from "./syslog.js";
@@ -59,8 +60,11 @@ async function loop() {
 			const tg = r.TimeGenerated;                // ISO
 			if (tg && tg > maxIso) maxIso = tg;
 
-			// id estable para dedupe: usa MSGID si lo proyectas en KQL; si no, hash sencillo:
-			const id = `${r.AppName}|${r.ProcId}|${tg}|${r.Msg}`;
+			// id estable para dedupe: hash SHA-256 truncado a 32 chars (128 bits)
+			const id = createHash("sha256")
+				.update(`${r.AppName}|${r.ProcId}|${tg}|${r.Msg}`)
+				.digest("hex")
+				.slice(0, 32);
 			const seen = await store.wasSeen(id);
 			if (seen) continue;
 
